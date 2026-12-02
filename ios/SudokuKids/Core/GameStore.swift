@@ -64,6 +64,36 @@ final class GameStore {
         return (best, isNewBest, rank)
     }
 
+    // MARK: - Level progress
+
+    private func levelKey(_ levelNumber: Int) -> String { "level_stars_\(levelNumber)" }
+
+    func levelBestStars(_ levelNumber: Int) -> Int {
+        let value = defaults.integer(forKey: levelKey(levelNumber))
+        return min(3, max(0, value))
+    }
+
+    func isLevelUnlocked(_ levelNumber: Int) -> Bool {
+        guard levelNumber > 1 else { return true }
+        guard Levels.definition(levelNumber) != nil else { return false }
+        return levelBestStars(levelNumber - 1) >= 3
+    }
+
+    @discardableResult
+    func recordLevelStars(_ levelNumber: Int, stars: Int) -> Int {
+        let clamped = min(3, max(0, stars))
+        let current = levelBestStars(levelNumber)
+        let best = max(current, clamped)
+        if best != current {
+            defaults.set(best, forKey: levelKey(levelNumber))
+        }
+        return best
+    }
+
+    func levelProgress() -> [LevelProgress] {
+        Levels.all.map { LevelProgress(levelNumber: $0.number, bestStars: levelBestStars($0.number)) }
+    }
+
     func loadGame() -> SavedGame? {
         guard let data = defaults.data(forKey: "active_game"),
               let game = try? decoder.decode(SavedGame.self, from: data),

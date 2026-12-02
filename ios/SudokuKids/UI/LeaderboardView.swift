@@ -15,6 +15,8 @@ struct LeaderboardView: View {
                 scoreList
             }
         }
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.background.ignoresSafeArea())
         .accessibilityIdentifier("leaderboard_screen")
     }

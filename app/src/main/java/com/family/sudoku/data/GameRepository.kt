@@ -30,6 +30,7 @@ class GameRepository(context: Context) {
             put("seconds", game.seconds)
             put("mistakes", game.mistakes)
             put("hints", game.hints)
+            game.levelNumber?.let { put("level_number", it) }
         }
         prefs.edit()
             .putString(KEY_ACTIVE_GAME, json.toString())
@@ -85,6 +86,7 @@ class GameRepository(context: Context) {
             val mistakes = json.optInt("mistakes", 0)
             val hints = json.optInt("hints", 0)
             if (seconds < 0 || mistakes < 0 || hints < 0) return null
+            val levelNumber = json.optInt("level_number", -1).takeIf { it > 0 }
 
             SavedGame(
                 size = size,
@@ -96,6 +98,7 @@ class GameRepository(context: Context) {
                 seconds = seconds,
                 mistakes = mistakes,
                 hints = hints,
+                levelNumber = levelNumber,
             )
         } catch (_: Exception) {
             null
@@ -288,4 +291,5 @@ fun SavedGame.toPreview(): SavedGamePreview = SavedGamePreview(
     filledCount = board.count { it != 0 },
     totalCount = board.size,
     seconds = seconds,
+    levelNumber = levelNumber,
 )

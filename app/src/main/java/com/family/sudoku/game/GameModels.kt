@@ -7,6 +7,12 @@ enum class AppScreen {
     HOME,
     GAME,
     LEADERBOARD,
+    /** Short practice sets, chosen from the home screen. */
+    DRILL,
+    /** 4x4 board drawn with pictures instead of digits. */
+    PICTURE,
+    /** 闯关地图：固定关卡线，三星解锁下一关。 */
+    LEVELS,
 }
 
 /** Identifies one specific combination of board size and difficulty. */
@@ -23,6 +29,12 @@ data class GameResult(
     val bestSeconds: Int,
     val isNewBest: Boolean,
     val rank: Int? = null,
+    /** 当前关卡号；非闯关模式为 null。 */
+    val levelNumber: Int? = null,
+    /** 本关刷新后的最好星级，仅闯关模式有意义。 */
+    val levelBestStars: Int? = null,
+    /** 本次是否解锁了下一关（刚拿到三星且下一关此前未解锁）。 */
+    val unlockedNextLevel: Boolean = false,
 )
 
 data class SavedGame(
@@ -35,6 +47,8 @@ data class SavedGame(
     val seconds: Int,
     val mistakes: Int,
     val hints: Int,
+    /** 闯关模式下的关卡号；自由模式为 null。 */
+    val levelNumber: Int? = null,
 )
 
 data class SavedGamePreview(
@@ -43,6 +57,8 @@ data class SavedGamePreview(
     val filledCount: Int,
     val totalCount: Int,
     val seconds: Int,
+    /** 闯关模式下的关卡号；自由模式为 null。 */
+    val levelNumber: Int? = null,
 )
 
 /**

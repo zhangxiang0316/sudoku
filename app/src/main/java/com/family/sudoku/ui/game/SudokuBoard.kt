@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.family.sudoku.game.BoardSpec
+import com.family.sudoku.ui.WrongAttempt
 import com.family.sudoku.ui.theme.BoardColors
 import com.family.sudoku.ui.theme.isDarkTheme
 import com.family.sudoku.ui.theme.rememberBoardColors
@@ -57,6 +58,7 @@ fun SudokuBoard(
     onCellClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
     conflictCells: List<Int> = emptyList(),
+    wrongAttempt: WrongAttempt? = null,
 ) {
     val dark = isDarkTheme
     val colors = rememberBoardColors(dark)
@@ -89,9 +91,14 @@ fun SudokuBoard(
                             value == selectedValue &&
                             !isSelected
                         val isConflict = conflictCells.contains(index)
+                        // A rejected digit is shown for a moment but is not part of the board.
+                        val attempt = wrongAttempt?.takeIf { it.cell == index }?.digit ?: 0
+                        val displayValue = if (attempt != 0) attempt else value
+                        val isRejected = attempt != 0
 
                         val background = when {
                             isSelected -> colors.selectedBackground
+                            isRejected -> colors.errorBackground
                             isError -> colors.errorBackground
                             isConflict -> colors.conflictBackground
                             isSameNumber -> colors.sameNumberBackground
@@ -114,14 +121,19 @@ fun SudokuBoard(
                                 .clickable(enabled = enabled) { onCellClick(index) }
                                 .semantics {
                                     contentDescription = "第${row + 1}行第${col + 1}列" +
-                                        if (value == 0) "空格" else "数字$value"
+                                        when {
+                                            isRejected -> "数字$displayValue，填错了"
+                                            value == 0 -> "空格"
+                                            else -> "数字$value"
+                                        }
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (value != 0) {
+                            if (displayValue != 0) {
                                 Text(
-                                    text = value.toString(),
+                                    text = displayValue.toString(),
                                     color = when {
+                                        isRejected -> colors.errorText
                                         isError -> colors.errorText
                                         isGiven -> colors.givenText
                                         else -> colors.userText

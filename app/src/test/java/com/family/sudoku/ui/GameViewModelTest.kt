@@ -105,7 +105,8 @@ class GameViewModelTest {
         viewModel.selectCell(empty)
         viewModel.inputDigit(wrong)
         assertEquals(1, viewModel.uiState.value.mistakes)
-        assertEquals(wrong, viewModel.uiState.value.board[empty])
+        assertEquals(0, viewModel.uiState.value.board[empty])
+        assertEquals(wrong, viewModel.uiState.value.wrongAttempt!!.digit)
 
         viewModel.undo()
         assertEquals(0, viewModel.uiState.value.board[empty])
@@ -525,6 +526,49 @@ class GameViewModelTest {
         )
 
         assertEquals(null, viewModel.uiState.value.conflict)
+    }
+
+    @Test
+    fun wrongDigitExpiresWithoutBeingSaved() {
+        startAndSettle()
+        val (index, wrong, _) = findWrongMove()!!
+        val original = viewModel.uiState.value.board
+        viewModel.selectCell(index)
+        viewModel.inputDigit(wrong)
+        assertEquals(original, viewModel.uiState.value.board)
+        assertNotNull(viewModel.uiState.value.wrongAttempt)
+        assertEquals(original, repository.loadGame()!!.board)
+        assertEquals(1, repository.loadGame()!!.mistakes)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(3_700))
+        assertNull(viewModel.uiState.value.wrongAttempt)
+        assertEquals(0, viewModel.uiState.value.board[index])
+    }
+
+    @Test
+    fun oldWrongDigitTimerCannotEraseCorrectEntry() {
+        startAndSettle()
+        val (index, wrong, correct) = findWrongMove()!!
+        viewModel.selectCell(index)
+        viewModel.inputDigit(wrong)
+        viewModel.inputDigit(correct)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(3_700))
+        assertNull(viewModel.uiState.value.wrongAttempt)
+        assertEquals(correct, viewModel.uiState.value.board[index])
+    }
+
+    @Test
+    fun newWrongAttemptGetsItsOwnFullDisplayTime() {
+        startAndSettle()
+        val (index, wrong, _) = findWrongMove()!!
+        viewModel.selectCell(index)
+        viewModel.inputDigit(wrong)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_000))
+        viewModel.inputDigit(wrong)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1_500))
+        assertNotNull(viewModel.uiState.value.wrongAttempt)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_000))
+        assertNull(viewModel.uiState.value.wrongAttempt)
+        assertEquals(2, viewModel.uiState.value.mistakes)
     }
 
     // --- 安静模式 -------------------------------------------------------------

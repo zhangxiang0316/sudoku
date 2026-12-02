@@ -9,17 +9,22 @@ import com.family.sudoku.data.GameRepository
 import com.family.sudoku.data.toPreview
 import com.family.sudoku.feedback.GameFeedback
 import com.family.sudoku.feedback.SoundHapticFeedback
+import com.family.sudoku.game.Conflict
 import com.family.sudoku.game.ConflictExplainer
 import com.family.sudoku.game.HintPlanner
 import com.family.sudoku.game.HintStage
 import com.family.sudoku.game.AppScreen
 import com.family.sudoku.game.BoardSpec
 import com.family.sudoku.game.GameResult
+import com.family.sudoku.game.LevelDefinition
+import com.family.sudoku.game.LevelProgress
+import com.family.sudoku.game.Levels
 import com.family.sudoku.game.PlayerStats
 import com.family.sudoku.game.SavedGame
 import com.family.sudoku.game.SavedGamePreview
 import com.family.sudoku.game.ScoreEntry
 import com.family.sudoku.game.SudokuGenerator
+import com.family.sudoku.ui.levels.LevelProgressStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -62,12 +67,18 @@ data class GameUiState(
     val leaderboard: List<ScoreEntry> = emptyList(),
     val quietMode: Boolean = false,
     val conflict: ConflictMessage? = null,
+    /** The rejected digit currently flashing on the board, if any. */
+    val wrongAttempt: WrongAttempt? = null,
     /** Which step the next hint will show: guide, focus, then reveal. */
     val hintStage: HintStage = HintStage.GUIDE,
     /** Cell the current hint is pointing at, highlighted on the board. */
     val hintFocus: Int? = null,
     /** Sentence shown for the current teaching hint. */
     val hintText: String? = null,
+    /** 当前正在玩的闯关关卡；自由模式为 null。 */
+    val levelNumber: Int? = null,
+    /** 闯关地图展示用的进度快照。 */
+    val levelProgress: List<LevelProgress> = emptyList(),
 ) {
     val spec: BoardSpec get() = size.spec
     val cellCount: Int get() = size.cellCount
@@ -76,13 +87,13 @@ data class GameUiState(
     val hintAllowance: Int get() = size.hintAllowance
     val isEditableSelection: Boolean
         get() = selectedCell?.let { puzzle.getOrNull(it) == 0 } == true
+    val isLevelMode: Boolean get() = levelNumber != null
 }
 
-/**
- * The "why was that wrong" hint shown under the board. [cells] points at the existing digits
- * that caused the clash so the board can highlight them, and [id] lets the UI re-run its
- * animation when the same sentence is triggered twice in a row.
- */
+/** A rejected digit shown briefly without modifying the saved board or its notes. */
+data class WrongAttempt(val cell: Int, val digit: Int)
+
+/** Explanation and peer cells associated with a rejected entry. */
 data class ConflictMessage(
     val id: Long,
     val text: String,
@@ -95,6 +106,7 @@ class GameViewModel @JvmOverloads constructor(
     feedback: GameFeedback? = null,
 ) : AndroidViewModel(application) {
     private val repository = GameRepository(application)
+    private val levelStore = LevelProgressStore(application)
 
     /** Sound and vibration. Swapped for a no-op recorder in tests. */
     private val feedback: GameFeedback = feedback ?: SoundHapticFeedback(application)
@@ -108,6 +120,7 @@ class GameViewModel @JvmOverloads constructor(
             hasSavedGame = initialSavedGame != null,
             savedPreview = initialSavedGame?.toPreview(),
             quietMode = repository.isQuietMode(),
+            levelProgress = levelStore.allProgress(),
         ),
     )
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
@@ -154,6 +167,21 @@ class GameViewModel @JvmOverloads constructor(
         size: BoardSize = _uiState.value.size,
         difficulty: Difficulty = _uiState.value.difficulty,
     ) {
+        startGeneratedGame(size = size, difficulty = difficulty, levelNumber = null)
+    }
+
+    /** 进入闯关模式的指定关卡。未解锁关卡直接忽略，避免绕过前端状态。 */
+    fun startLevel(levelNumber: Int) {
+        val level = Levels.definition(levelNumber) ?: return
+        if (!levelStore.isUnlocked(levelNumber)) return
+        startGeneratedGame(size = level.size, difficulty = level.difficulty, levelNumber = levelNumber)
+    }
+
+    private fun startGeneratedGame(
+        size: BoardSize,
+        difficulty: Difficulty,
+        levelNumber: Int?,
+    ) {
         generationJob?.cancel()
         timerJob?.cancel()
         timerJob = null
@@ -188,14 +216,16 @@ class GameViewModel @JvmOverloads constructor(
                 hintStage = HintStage.GUIDE,
                 hintFocus = null,
                 hintText = null,
+                levelNumber = levelNumber,
             )
         }
 
         val clueTarget = difficulty.clueTargetFor(size)
+        val levelRandom = levelNumber?.let { Levels.definition(it)?.random() }
         generationJob = viewModelScope.launch {
             try {
                 val generated = withContext(computeDispatcher) {
-                    SudokuGenerator.generate(size.spec, clueTarget)
+                    SudokuGenerator.generate(size.spec, clueTarget, random = levelRandom ?: kotlin.random.Random.Default)
                 }
                 ensureActive()
 
@@ -204,7 +234,9 @@ class GameViewModel @JvmOverloads constructor(
                 val firstEmpty = puzzle.indexOfFirst { it == 0 }
 
                 _uiState.update { state ->
-                    if (state.screen != AppScreen.GAME || !state.isGenerating || state.size != size) {
+                    if (state.screen != AppScreen.GAME || !state.isGenerating || state.size != size ||
+                        state.levelNumber != levelNumber
+                    ) {
                         state
                     } else {
                         state.copy(
@@ -228,7 +260,7 @@ class GameViewModel @JvmOverloads constructor(
                 throw cancelled
             } catch (_: Throwable) {
                 _uiState.update { state ->
-                    if (state.screen == AppScreen.GAME) {
+                    if (state.screen == AppScreen.GAME && state.levelNumber == levelNumber) {
                         state.copy(isGenerating = false, generationFailed = true)
                     } else {
                         state
@@ -239,7 +271,30 @@ class GameViewModel @JvmOverloads constructor(
     }
 
     fun retryGeneration() {
-        startNewGame(_uiState.value.size, _uiState.value.difficulty)
+        val current = _uiState.value
+        val level = current.levelNumber
+        if (level != null) startLevel(level) else startNewGame(current.size, current.difficulty)
+    }
+
+    fun openLevels() {
+        timerJob?.cancel()
+        timerJob = null
+        generationJob?.cancel()
+        generationJob = null
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.LEVELS,
+                levelProgress = levelStore.allProgress(),
+                isPaused = false,
+                result = null,
+                selectedCell = null,
+                canUndo = false,
+            )
+        }
+    }
+
+    fun closeLevels() {
+        _uiState.update { it.copy(screen = AppScreen.HOME) }
     }
 
     fun continueSavedGame() {
@@ -285,6 +340,7 @@ class GameViewModel @JvmOverloads constructor(
                 canUndo = false,
                 hasSavedGame = false,
                 savedPreview = null,
+                levelNumber = saved.levelNumber,
             )
         }
         startTimer()
@@ -310,6 +366,7 @@ class GameViewModel @JvmOverloads constructor(
                 filledCount = current.board.count { it != 0 },
                 totalCount = current.cellCount,
                 seconds = current.seconds,
+                levelNumber = current.levelNumber,
             )
             _uiState.value = current.copy(
                 screen = AppScreen.HOME,
@@ -356,6 +413,14 @@ class GameViewModel @JvmOverloads constructor(
         }
     }
 
+    fun openDrill() {
+        _uiState.update { it.copy(screen = AppScreen.DRILL) }
+    }
+
+    fun openPicture() {
+        _uiState.update { it.copy(screen = AppScreen.PICTURE) }
+    }
+
     fun closeLeaderboard() {
         if (_uiState.value.screen != AppScreen.LEADERBOARD) return
         _uiState.update { it.copy(screen = AppScreen.HOME) }
@@ -395,16 +460,30 @@ class GameViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(selectedCell = index) }
     }
 
-    /** Shows the explanation under the board and clears it again after a few seconds. */
-    private fun showConflict(text: String, cells: List<Int>) {
+    /**
+     * Shows the rejected digit in red together with the reason, then removes both. The child
+     * gets a clear "that was wrong, and here is why" without being able to build a path of
+     * trial and error on the board.
+     */
+    private fun showWrongAttempt(index: Int, digit: Int, conflict: Conflict) {
         conflictSeq += 1
-        val message = ConflictMessage(id = conflictSeq, text = text, cells = cells)
-        _uiState.update { it.copy(conflict = message) }
+        val message = ConflictMessage(
+            id = conflictSeq,
+            text = ConflictExplainer.messageFor(conflict, digit),
+            cells = conflict.cells,
+        )
+        _uiState.update {
+            it.copy(wrongAttempt = WrongAttempt(index, digit), conflict = message)
+        }
         conflictJob?.cancel()
         conflictJob = viewModelScope.launch {
             delay(CONFLICT_VISIBLE_MS)
             _uiState.update { state ->
-                if (state.conflict?.id == message.id) state.copy(conflict = null) else state
+                if (state.conflict?.id == message.id) {
+                    state.copy(conflict = null, wrongAttempt = null)
+                } else {
+                    state
+                }
             }
         }
     }
@@ -412,8 +491,9 @@ class GameViewModel @JvmOverloads constructor(
     private fun clearConflict() {
         conflictJob?.cancel()
         conflictJob = null
-        if (_uiState.value.conflict != null) {
-            _uiState.update { it.copy(conflict = null) }
+        val state = _uiState.value
+        if (state.conflict != null || state.wrongAttempt != null) {
+            _uiState.update { it.copy(conflict = null, wrongAttempt = null) }
         }
     }
 
@@ -442,17 +522,24 @@ class GameViewModel @JvmOverloads constructor(
             return
         }
 
+        // A wrong digit never reaches the board. It flashes in red, the reason is shown in
+        // the banner, and the cell goes back to empty so the child can think again.
+        if (digit != current.solution[index]) {
+            _uiState.update { it.copy(mistakes = it.mistakes + 1) }
+            val conflict = ConflictExplainer.explain(current.board, current.spec, index, digit)
+            showWrongAttempt(index, digit, conflict)
+            feedback.wrong()
+            saveActiveGame()
+            return
+        }
+
         pushUndo(current)
         val board = current.board.toMutableList().also { it[index] = digit }
         val notes = current.notes.toMutableList().also { it[index] = 0 }
-        val isWrong = digit != current.solution[index]
-
-        if (!isWrong) {
-            val bit = 1 shl (digit - 1)
-            for (peer in current.spec.peersOf(index)) {
-                if (board[peer] == 0) {
-                    notes[peer] = notes[peer] and bit.inv()
-                }
+        val bit = 1 shl (digit - 1)
+        for (peer in current.spec.peersOf(index)) {
+            if (board[peer] == 0) {
+                notes[peer] = notes[peer] and bit.inv()
             }
         }
 
@@ -460,22 +547,15 @@ class GameViewModel @JvmOverloads constructor(
             it.copy(
                 board = board,
                 notes = notes,
-                mistakes = it.mistakes + if (isWrong) 1 else 0,
                 canUndo = true,
+                wrongAttempt = null,
             )
         }
         saveActiveGame()
+        feedback.correct()
+        clearConflict()
 
-        if (isWrong) {
-            feedback.wrong()
-            val conflict = ConflictExplainer.explain(board, current.spec, index, digit)
-            showConflict(ConflictExplainer.messageFor(conflict, digit), conflict.cells)
-        } else {
-            feedback.correct()
-            clearConflict()
-        }
-
-        if (!isWrong && board == current.solution) {
+        if (board == current.solution) {
             finishGame()
         }
     }
@@ -485,6 +565,7 @@ class GameViewModel @JvmOverloads constructor(
         if (!canEdit(current)) return
         val index = current.selectedCell ?: return
         if (current.puzzle[index] != 0) return
+        if (current.wrongAttempt?.cell == index) clearConflict()
         if (current.board[index] == 0 && current.notes[index] == 0) return
 
         pushUndo(current)
@@ -633,7 +714,18 @@ class GameViewModel @JvmOverloads constructor(
     }
 
     fun playAgain() {
-        startNewGame(_uiState.value.size, _uiState.value.difficulty)
+        val current = _uiState.value
+        val level = current.levelNumber
+        if (level != null) startLevel(level) else startNewGame(current.size, current.difficulty)
+    }
+
+    /** 闯关通关后直接进入下一关；只有三星解锁的下一关才允许进入。 */
+    fun playNextLevel() {
+        val current = _uiState.value
+        val next = (current.levelNumber ?: return) + 1
+        if (next > Levels.total) return
+        if (!levelStore.isUnlocked(next)) return
+        startLevel(next)
     }
 
     fun goHomeAfterCompletion() {
@@ -744,6 +836,13 @@ class GameViewModel @JvmOverloads constructor(
             mistakes = current.mistakes,
             hints = current.hints,
         )
+        val levelNumber = current.levelNumber
+        val previousLevelStars = levelNumber?.let { levelStore.bestStars(it) } ?: 0
+        val levelBestStars = levelNumber?.let { levelStore.recordStars(it, stars) }
+        val unlockedNext = levelNumber != null &&
+            previousLevelStars < 3 &&
+            stars >= 3 &&
+            levelNumber < Levels.total
         repository.clearGame()
         timerJob?.cancel()
         timerJob = null
@@ -763,6 +862,9 @@ class GameViewModel @JvmOverloads constructor(
                     bestSeconds = record.bestSeconds,
                     isNewBest = record.isNewBest,
                     rank = record.rank,
+                    levelNumber = levelNumber,
+                    levelBestStars = levelBestStars,
+                    unlockedNextLevel = unlockedNext,
                 ),
                 stats = repository.loadStats(),
                 leaderboardSize = current.size,
@@ -770,6 +872,7 @@ class GameViewModel @JvmOverloads constructor(
                 leaderboard = repository.loadLeaderboard(current.size, current.difficulty),
                 hasSavedGame = false,
                 savedPreview = null,
+                levelProgress = levelStore.allProgress(),
             )
         }
         feedback.win()
@@ -816,6 +919,7 @@ class GameViewModel @JvmOverloads constructor(
                 seconds = state.seconds,
                 mistakes = state.mistakes,
                 hints = state.hints,
+                levelNumber = state.levelNumber,
             ),
         )
     }

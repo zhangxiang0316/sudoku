@@ -3,7 +3,7 @@ import Foundation
 
 @MainActor
 final class GameViewModel: ObservableObject {
-    enum Screen { case home, game, leaderboard }
+    enum Screen { case home, game, leaderboard, drill, picture, levels }
     enum Dialog: Identifiable {
         case pause, exit, restart, win
         var id: String { String(describing: self) }
@@ -28,12 +28,16 @@ final class GameViewModel: ObservableObject {
     @Published var isComplete = false
     @Published var canUndo = false
     @Published var conflict: ConflictInfo?
+    /// A rejected digit displayed briefly without changing the saved board or notes.
+    @Published var wrongAttempt: WrongAttempt?
     @Published var hintStage: HintStage = .guide
     @Published var hintFocus: Int?
     @Published var hintText: String?
     @Published var dialog: Dialog?
     @Published var quietMode: Bool
     @Published var lastResult: GameResult?
+    @Published var levelNumber: Int?
+    @Published var levelProgress: [LevelProgress] = []
 
     private let store: GameStore
     private var timer: Timer?
@@ -50,6 +54,9 @@ final class GameViewModel: ObservableObject {
         var best: Int
         var isNewBest: Bool
         var rank: Int?
+        var levelNumber: Int?
+        var levelBestStars: Int?
+        var unlockedNextLevel: Bool = false
     }
 
     init(store: GameStore? = nil) {
@@ -58,6 +65,7 @@ final class GameViewModel: ObservableObject {
         selectedSize = resolvedStore.lastSize ?? .four
         selectedDifficulty = resolvedStore.lastDifficulty
         quietMode = resolvedStore.quietMode
+        levelProgress = resolvedStore.levelProgress()
     }
 
     var cellCount: Int { board.count }
@@ -69,6 +77,7 @@ final class GameViewModel: ObservableObject {
     var savedGame: SavedGame? { store.loadGame() }
     var totalWins: Int { store.totalWins }
     var totalStars: Int { store.totalStars }
+    var isLevelMode: Bool { levelNumber != nil }
     func bestTime(size: BoardSize, difficulty: Difficulty) -> Int? {
         store.bestTime(size: size, difficulty: difficulty)
     }
@@ -83,8 +92,15 @@ final class GameViewModel: ObservableObject {
     }
 
     func startNewGame(size: BoardSize? = nil, difficulty: Difficulty? = nil) {
-        let size = size ?? selectedSize
-        let difficulty = difficulty ?? selectedDifficulty
+        startGeneratedGame(size: size ?? selectedSize, difficulty: difficulty ?? selectedDifficulty, levelNumber: nil)
+    }
+
+    func startLevel(_ levelNumber: Int) {
+        guard let level = Levels.definition(levelNumber), store.isLevelUnlocked(levelNumber) else { return }
+        startGeneratedGame(size: level.size, difficulty: level.difficulty, levelNumber: levelNumber)
+    }
+
+    private func startGeneratedGame(size: BoardSize, difficulty: Difficulty, levelNumber: Int?) {
         selectedSize = size
         selectedDifficulty = difficulty
         store.lastSize = size
@@ -109,24 +125,29 @@ final class GameViewModel: ObservableObject {
         isComplete = false
         canUndo = false
         conflict = nil
+        wrongAttempt = nil
         hintStage = .guide
         hintFocus = nil
         hintText = nil
         dialog = nil
+        self.levelNumber = levelNumber
         gameKey = GameKey(size: size, difficulty: difficulty)
 
-        // Generating a 9x9 board measured up to 64ms on the main thread, which is long
-        // enough to be felt as a stutter when starting a game. It now runs detached and the
-        // screen shows a loading overlay until the puzzle arrives.
-        generationTask?.cancel()
+        let seed = levelNumber
         generationTask = Task { [weak self] in
             let generated = await Task.detached(priority: .userInitiated) {
-                SudokuEngine.generate(size: size, difficulty: difficulty)
+                if let seed {
+                    var rng = Levels.definition(seed)?.makeGenerator() ?? SeededRandomNumberGenerator(seed: UInt64(seed))
+                    return SudokuEngine.generate(size: size, difficulty: difficulty, using: &rng)
+                }
+                return SudokuEngine.generate(size: size, difficulty: difficulty)
             }.value
 
             guard !Task.isCancelled, let self else { return }
             // The player may have gone home or picked another board while this was running.
-            guard self.isGenerating, self.gameKey == GameKey(size: size, difficulty: difficulty) else {
+            guard self.isGenerating,
+                  self.gameKey == GameKey(size: size, difficulty: difficulty),
+                  self.levelNumber == seed else {
                 return
             }
             self.puzzle = generated.puzzle
@@ -152,6 +173,7 @@ final class GameViewModel: ObservableObject {
         seconds = saved.seconds
         mistakes = saved.mistakes
         hints = saved.hints
+        levelNumber = saved.levelNumber
         selectedCell = saved.board.firstIndex(of: 0)
         screen = .game
         isPaused = false
@@ -159,6 +181,19 @@ final class GameViewModel: ObservableObject {
         noteMode = false
         undoStack.removeAll()
         startTimer()
+    }
+
+    func openLevels() {
+        stopTimer()
+        generationTask?.cancel()
+        isGenerating = false
+        dialog = nil
+        levelProgress = store.levelProgress()
+        screen = .levels
+    }
+
+    func closeLevels() {
+        screen = .home
     }
 
     func selectCell(_ index: Int) {
@@ -188,30 +223,37 @@ final class GameViewModel: ObservableObject {
             clearConflict()
             return
         }
+        // A wrong digit never reaches the board. It flashes in red, the reason appears in
+        // the banner, and the cell returns to empty so the child has to think again.
+        guard digit == solution[index] else {
+            mistakes += 1
+            wrongAttempt = WrongAttempt(cell: index, digit: digit)
+            GameFeedback.wrong()
+            showConflict(ConflictExplainer.explain(board: board, size: selectedSize, index: index, digit: digit))
+            saveActiveGame()
+            return
+        }
+
         pushUndo()
         board[index] = digit
         notes[index] = 0
         canUndo = true
-        if digit == solution[index] {
-            let bit = 1 << (digit - 1)
-            for peer in selectedSize.peers(of: index) where board[peer] == 0 {
-                notes[peer] &= ~bit
-            }
-            GameFeedback.correct()
-            clearConflict()
-        } else {
-            mistakes += 1
-            GameFeedback.wrong()
-            showConflict(ConflictExplainer.explain(board: board, size: selectedSize, index: index, digit: digit))
+        wrongAttempt = nil
+        let bit = 1 << (digit - 1)
+        for peer in selectedSize.peers(of: index) where board[peer] == 0 {
+            notes[peer] &= ~bit
         }
+        GameFeedback.correct()
+        clearConflict()
         saveActiveGame()
         if board == solution { finishGame() }
     }
 
     func eraseSelected() {
         guard screen == .game, !isPaused, !isComplete,
-              let index = selectedCell, puzzle[index] == 0,
-              board[index] != 0 || notes[index] != 0 else { return }
+              let index = selectedCell, puzzle[index] == 0 else { return }
+        if wrongAttempt?.cell == index { clearConflict() }
+        guard board[index] != 0 || notes[index] != 0 else { return }
         pushUndo()
         board[index] = 0
         notes[index] = 0
@@ -311,6 +353,8 @@ final class GameViewModel: ObservableObject {
         screen = .leaderboard
     }
     func closeLeaderboard() { screen = .home }
+    func openDrill() { screen = .drill }
+    func openPicture() { screen = .picture }
     func selectLeaderboardSize(_ size: BoardSize) { leaderboardSize = size }
     func selectLeaderboardDifficulty(_ difficulty: Difficulty) { leaderboardDifficulty = difficulty }
 
@@ -338,8 +382,24 @@ final class GameViewModel: ObservableObject {
         stopTimer()
         dialog = nil
         screen = .home
+        levelProgress = store.levelProgress()
     }
-    func playAgain() { startNewGame() }
+    func playAgain() {
+        dialog = nil
+        if let levelNumber {
+            startLevel(levelNumber)
+        } else {
+            startNewGame()
+        }
+    }
+
+    func playNextLevel() {
+        guard let levelNumber else { return }
+        let next = levelNumber + 1
+        guard next <= Levels.total, store.isLevelUnlocked(next) else { return }
+        dialog = nil
+        startLevel(next)
+    }
 
     private func pushUndo() {
         if undoStack.count >= 100 { undoStack.removeFirst() }
@@ -349,7 +409,8 @@ final class GameViewModel: ObservableObject {
         guard !puzzle.isEmpty, !isComplete else { return }
         store.saveGame(SavedGame(size: selectedSize, difficulty: selectedDifficulty, puzzle: puzzle,
                                  solution: solution, board: board, notes: notes,
-                                 seconds: seconds, mistakes: mistakes, hints: hints))
+                                 seconds: seconds, mistakes: mistakes, hints: hints,
+                                 levelNumber: levelNumber))
     }
     private func startTimer() {
         stopTimer()
@@ -368,7 +429,10 @@ final class GameViewModel: ObservableObject {
     private func showConflict(_ info: ConflictInfo) {
         conflictWork?.cancel()
         conflict = info
-        let work = DispatchWorkItem { [weak self] in self?.conflict = nil }
+        let work = DispatchWorkItem { [weak self] in
+            self?.conflict = nil
+            self?.wrongAttempt = nil
+        }
         conflictWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.2, execute: work)
     }
@@ -376,6 +440,7 @@ final class GameViewModel: ObservableObject {
         conflictWork?.cancel()
         conflictWork = nil
         conflict = nil
+        wrongAttempt = nil
     }
     private func finishGame() {
         guard !isComplete, board == solution,
@@ -387,11 +452,23 @@ final class GameViewModel: ObservableObject {
         let stars = penalty == 0 ? 3 : (penalty <= 3 ? 2 : 1)
         let record = store.recordWin(size: key.size, difficulty: key.difficulty, seconds: seconds,
                                      stars: stars, mistakes: mistakes, hints: hints)
+
+        var levelBestStars: Int? = nil
+        var unlockedNextLevel = false
+        if let levelNumber {
+            let previous = store.levelBestStars(levelNumber)
+            levelBestStars = store.recordLevelStars(levelNumber, stars: stars)
+            unlockedNextLevel = previous < 3 && stars >= 3 && levelNumber < Levels.total
+            levelProgress = store.levelProgress()
+        }
+
         store.clearGame()
         undoStack.removeAll()
         canUndo = false
         lastResult = GameResult(seconds: seconds, mistakes: mistakes, hints: hints, stars: stars,
-                                best: record.best, isNewBest: record.newBest, rank: record.rank)
+                                best: record.best, isNewBest: record.newBest, rank: record.rank,
+                                levelNumber: levelNumber, levelBestStars: levelBestStars,
+                                unlockedNextLevel: unlockedNextLevel)
         dialog = .win
         GameFeedback.win()
     }

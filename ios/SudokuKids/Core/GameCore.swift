@@ -190,15 +190,22 @@ enum SudokuEngine {
     }
 
     static func generate(size: BoardSize, difficulty: Difficulty) -> GeneratedPuzzle {
+        var rng = SystemRandomNumberGenerator()
+        return generate(size: size, difficulty: difficulty, using: &rng)
+    }
+
+    /// Deterministic overload used by the fixed level map so the same level always gives
+    /// the same board. Free play keeps using the system RNG overload above.
+    static func generate<R: RandomNumberGenerator>(size: BoardSize, difficulty: Difficulty, using rng: inout R) -> GeneratedPuzzle {
         let target = difficulty.clueTarget(for: size)
         var best: GeneratedPuzzle?
         var bestDistance = Int.max
         for _ in 0..<8 {
             var solution = Array(repeating: 0, count: size.count)
-            _ = fill(&solution, size: size)
+            _ = fill(&solution, size: size, rng: &rng)
             var puzzle = solution
             var clueCount = size.count
-            let starts = Array(0...(size.count / 2)).shuffled()
+            let starts = Array(0...(size.count / 2)).shuffled(using: &rng)
             for start in starts {
                 let mirror = size.count - 1 - start
                 if start == mirror {
@@ -210,7 +217,7 @@ enum SudokuEngine {
                 }
             }
             if clueCount > target {
-                for index in puzzle.indices.filter({ puzzle[$0] != 0 }).shuffled() {
+                for index in puzzle.indices.filter({ puzzle[$0] != 0 }).shuffled(using: &rng) {
                     guard clueCount > target else { break }
                     clueCount = removeIfUnique(&puzzle, size: size, indices: [index], clues: clueCount)
                 }
@@ -226,7 +233,7 @@ enum SudokuEngine {
         return best ?? GeneratedPuzzle(puzzle: [], solution: [])
     }
 
-    private static func fill(_ board: inout [Int], size: BoardSize) -> Bool {
+    private static func fill<R: RandomNumberGenerator>(_ board: inout [Int], size: BoardSize, rng: inout R) -> Bool {
         var best = -1
         var candidates: [Int] = []
         for index in board.indices where board[index] == 0 {
@@ -244,9 +251,9 @@ enum SudokuEngine {
             }
         }
         if best == -1 { return true }
-        for value in candidates.shuffled() {
+        for value in candidates.shuffled(using: &rng) {
             board[best] = value
-            if fill(&board, size: size) { return true }
+            if fill(&board, size: size, rng: &rng) { return true }
         }
         board[best] = 0
         return false
@@ -307,6 +314,12 @@ enum ConflictExplainer {
     }
 }
 
+/// A rejected digit that is shown briefly but never stored in the board.
+struct WrongAttempt: Equatable {
+    var cell: Int
+    var digit: Int
+}
+
 struct ScoreEntry: Codable, Identifiable {
     var seconds: Int
     var stars: Int
@@ -326,6 +339,41 @@ struct SavedGame: Codable {
     var seconds: Int
     var mistakes: Int
     var hints: Int
+    var levelNumber: Int?
+
+    init(
+        size: BoardSize, difficulty: Difficulty, puzzle: [Int], solution: [Int],
+        board: [Int], notes: [Int], seconds: Int, mistakes: Int, hints: Int, levelNumber: Int? = nil
+    ) {
+        self.size = size
+        self.difficulty = difficulty
+        self.puzzle = puzzle
+        self.solution = solution
+        self.board = board
+        self.notes = notes
+        self.seconds = seconds
+        self.mistakes = mistakes
+        self.hints = hints
+        self.levelNumber = levelNumber
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case size, difficulty, puzzle, solution, board, notes, seconds, mistakes, hints, levelNumber
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        size = try c.decode(BoardSize.self, forKey: .size)
+        difficulty = try c.decode(Difficulty.self, forKey: .difficulty)
+        puzzle = try c.decode([Int].self, forKey: .puzzle)
+        solution = try c.decode([Int].self, forKey: .solution)
+        board = try c.decode([Int].self, forKey: .board)
+        notes = try c.decode([Int].self, forKey: .notes)
+        seconds = try c.decode(Int.self, forKey: .seconds)
+        mistakes = try c.decode(Int.self, forKey: .mistakes)
+        hints = try c.decode(Int.self, forKey: .hints)
+        levelNumber = try c.decodeIfPresent(Int.self, forKey: .levelNumber)
+    }
 }
 
 struct UndoState {
@@ -472,5 +520,225 @@ enum HintPlanner {
             if boxPlaces.count == 1 { return (index, .box) }
         }
         return nil
+    }
+}
+
+// MARK: - Practice drills
+
+/// A short exercise: the board is almost complete so the child only places one digit.
+struct DrillQuestion: Equatable {
+    var kind: DrillKind
+    var board: [Int]
+    var solution: [Int]
+    var targets: [Int]
+    /// Candidate cells shown to the player. Unique-position questions include decoys; find-error
+    /// questions let the player inspect the whole board.
+    var choices: [Int] = []
+    var focusDigit: Int? = nil
+    var focusUnit: String? = nil
+    var explanation: String
+
+    var selectableCells: [Int] { choices.isEmpty ? targets : choices }
+}
+
+enum DrillKind: String, CaseIterable, Identifiable {
+    case missing
+    case onlyOne
+    case findError
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .missing: "找出缺的数字"
+        case .onlyOne: "找出唯一位置"
+        case .findError: "找出填错的地方"
+        }
+    }
+    var emoji: String {
+        switch self {
+        case .missing: "🧩"
+        case .onlyOne: "🎯"
+        case .findError: "🔍"
+        }
+    }
+    var prompt: String {
+        switch self {
+        case .missing: "这一行（或列、宫）只差一个数字了"
+        case .onlyOne: "找出目标数字唯一能放的格子，再填进去"
+        case .findError: "盘面上有一个数字放错了"
+        }
+    }
+}
+
+/// Builds practice questions from a solved 4x4 (or 6x6) grid.
+enum DrillGenerator {
+    static let questionsPerSet = 5
+
+    static func generateSet(size: BoardSize, kind: DrillKind, count: Int = questionsPerSet) -> [DrillQuestion] {
+        var questions: [DrillQuestion] = []
+        var guardCount = 0
+        while questions.count < count && guardCount < count * 12 {
+            guardCount += 1
+            let solved = SudokuEngine.generate(size: size, difficulty: .medium)
+            if let question = make(kind: kind, size: size, solution: solved.solution) {
+                questions.append(question)
+            }
+        }
+        return questions
+    }
+
+    private static func make(kind: DrillKind, size: BoardSize, solution: [Int]) -> DrillQuestion? {
+        switch kind {
+        case .missing:
+            return missingDigit(size: size, solution: solution)
+        case .onlyOne:
+            return onlyOnePlace(size: size, solution: solution)
+        case .findError:
+            return findError(size: size, solution: solution)
+        }
+    }
+
+    /// Leaves one cell empty in a unit that still shows every other digit.
+    static func missingDigit(size: BoardSize, solution: [Int]) -> DrillQuestion? {
+        for unit in units(size: size).shuffled() {
+            guard let index = unit.cells.randomElement() else { continue }
+            let missing = solution[index]
+            let others = unit.cells.filter { $0 != index }
+            let present = Set(others.map { solution[$0] })
+            let expected = Set((1...size.rawValue).filter { $0 != missing })
+            guard present == expected else { continue }
+            var board = solution
+            board[index] = 0
+            return DrillQuestion(
+                kind: .missing, board: board, solution: solution, targets: [index],
+                explanation: "这一\(unit.label)里 1 到 \(size.rawValue) 就差 \(missing) 了。"
+            )
+        }
+        return nil
+    }
+
+    static func onlyOnePlace(size: BoardSize, solution: [Int]) -> DrillQuestion? {
+        let ordered = Array(solution.indices).shuffled()
+        let allUnits = units(size: size)
+        for target in ordered {
+            let digit = solution[target]
+            let targetUnits = allUnits.filter { $0.cells.contains(target) }.shuffled()
+            for unit in targetUnits {
+                var targetBoard = solution
+                targetBoard[target] = 0
+                let distractors = ordered.filter { cell in
+                    guard cell != target, !unit.cells.contains(cell) else { return false }
+                    var probe = targetBoard
+                    probe[cell] = 0
+                    return !cellCandidates(probe, size: size, index: cell).contains(digit)
+                }.prefix(2)
+                guard distractors.count == 2 else { continue }
+
+                let choices = [target] + Array(distractors)
+                var board = solution
+                choices.forEach { board[$0] = 0 }
+                let possible = unit.cells.filter { cell in
+                    board[cell] == 0 && cellCandidates(board, size: size, index: cell).contains(digit)
+                }
+                guard possible == [target] else { continue }
+                return DrillQuestion(
+                    kind: .onlyOne, board: board, solution: solution, targets: [target],
+                    choices: choices, focusDigit: digit, focusUnit: unit.label,
+                    explanation: "在这一\(unit.label)里，\(digit) 只有一个位置能放。"
+                )
+            }
+        }
+        return nil
+    }
+
+    static func findError(size: BoardSize, solution: [Int]) -> DrillQuestion? {
+        let index = Int.random(in: solution.indices)
+        let correct = solution[index]
+        let peerDigits = Set(size.peers(of: index).map { solution[$0] }).subtracting([correct])
+        guard let wrong = peerDigits.randomElement() else { return nil }
+        var board = solution
+        board[index] = wrong
+        return DrillQuestion(
+            kind: .findError, board: board, solution: solution, targets: [index],
+            choices: Array(solution.indices),
+            explanation: "找到了！这个位置应该是 \(correct)。"
+        )
+    }
+
+    private static func cellCandidates(_ board: [Int], size: BoardSize, index: Int) -> Set<Int> {
+        let row = index / size.rawValue
+        let column = index % size.rawValue
+        var used = Set<Int>()
+        for offset in 0..<size.rawValue {
+            let rowValue = board[row * size.rawValue + offset]
+            let columnValue = board[offset * size.rawValue + column]
+            if rowValue != 0 { used.insert(rowValue) }
+            if columnValue != 0 { used.insert(columnValue) }
+        }
+        for peer in size.peers(of: index).filter({ size.box(of: $0) == size.box(of: index) }) {
+            let value = board[peer]
+            if value != 0 { used.insert(value) }
+        }
+        return Set(1...size.rawValue).subtracting(used)
+    }
+
+    struct Unit {
+        var label: String
+        var cells: [Int]
+    }
+
+    static func units(size: BoardSize) -> [Unit] {
+        var result: [Unit] = []
+        for row in 0..<size.rawValue {
+            result.append(Unit(label: "行", cells: (0..<size.rawValue).map { row * size.rawValue + $0 }))
+        }
+        for column in 0..<size.rawValue {
+            result.append(Unit(label: "列", cells: (0..<size.rawValue).map { $0 * size.rawValue + column }))
+        }
+        for box in 0..<size.rawValue {
+            result.append(Unit(label: "宫", cells: (0..<size.count).filter { size.box(of: $0) == box }))
+        }
+        return result
+    }
+}
+
+// MARK: - Picture Sudoku
+
+struct PictureSet: Identifiable, Equatable {
+    var id: String
+    var title: String
+    var symbols: [String]
+
+    func symbolFor(_ digit: Int) -> String {
+        guard symbols.indices.contains(digit - 1) else { return "?" }
+        return symbols[digit - 1]
+    }
+    var size: Int { symbols.count }
+}
+
+enum PictureSets {
+    static let fruit = PictureSet(id: "fruit", title: "水果", symbols: ["🍎", "🍌", "🍇", "🍓"])
+    static let animals = PictureSet(id: "animals", title: "小动物", symbols: ["🐻", "🐰", "🐸", "🐤"])
+    static let vehicles = PictureSet(id: "vehicles", title: "交通工具", symbols: ["🚗", "🚌", "🚲", "✈️"])
+    static let all: [PictureSet] = [fruit, animals, vehicles]
+
+    static func byId(_ id: String?) -> PictureSet {
+        all.first { $0.id == id } ?? fruit
+    }
+}
+
+struct PicturePuzzle {
+    var pictureSet: PictureSet
+    var puzzle: [Int]
+    var solution: [Int]
+    var clueCount: Int { puzzle.filter { $0 != 0 }.count }
+}
+
+enum PictureSudoku {
+    /// Picture boards reuse the 4x4 generator, so the rules stay identical.
+    static func generate(pictureSet: PictureSet, difficulty: Difficulty) -> PicturePuzzle {
+        let generated = SudokuEngine.generate(size: .four, difficulty: difficulty)
+        return PicturePuzzle(pictureSet: pictureSet, puzzle: generated.puzzle, solution: generated.solution)
     }
 }

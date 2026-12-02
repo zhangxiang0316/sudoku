@@ -29,3 +29,8 @@ dist/
 **/xcuserdata/
 *.xcuserstate
 ios/build/
+ios/.derived/
+ios/.mc/
+
+# Gradle home used when the sandbox blocks ~/.gradle
+.gradle-local/

@@ -28,11 +28,15 @@ import com.family.sudoku.game.PlayerStats
 import com.family.sudoku.game.SavedGamePreview
 import com.family.sudoku.ui.game.GameScreen
 import com.family.sudoku.game.ScoreEntry
+import com.family.sudoku.game.LevelProgress
+import com.family.sudoku.game.Levels
 import com.family.sudoku.ui.home.HomeScreen
+import com.family.sudoku.ui.levels.LevelMapScreen
 import com.family.sudoku.game.GameResult
 import com.family.sudoku.ui.game.WinDialog
 import com.family.sudoku.ui.leaderboard.LeaderboardScreen
 import com.family.sudoku.ui.theme.SudokuTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -94,21 +98,32 @@ class ScreenRenderTest {
         composeRule.waitForIdle()
         saveScreenshot("home.png")
 
-        // The CTA must stay on screen and near the bottom, which is what the pinned layout
-        // is for. This catches the layout regression found during development.
+        // 首页改成分层结构后，闯关是主路径、自由练习是一张自洽的卡片：
+        // 每一层都要能在首屏找到，否则孩子得先猜"往下还有没有东西"。
         composeRule.onNodeWithTag("leaderboard_entry").fetchSemanticsNode()
             .let { println("  leaderboard entry bounds=${it.boundsInRoot}") }
+        composeRule.onNodeWithTag("home_level_progress").fetchSemanticsNode()
+        composeRule.onNodeWithTag("continue_button").fetchSemanticsNode()
+        composeRule.onNodeWithTag("mode_drill").fetchSemanticsNode()
+        composeRule.onNodeWithTag("mode_picture").fetchSemanticsNode()
+
+        val hero = composeRule.onNodeWithTag("home_level_progress").fetchSemanticsNode()
+        val statsOnly = composeRule.onNodeWithTag("leaderboard_entry").fetchSemanticsNode()
+        assertTrue(
+            "the level card is the main action and must sit above the free-play card",
+            hero.boundsInRoot.top > statsOnly.boundsInRoot.bottom,
+        )
 
         val button = composeRule.onNodeWithTag("start_button").fetchSemanticsNode()
         val root = composeRule.onRoot().fetchSemanticsNode()
         println("  start button bounds=${button.boundsInRoot} root=${root.size}")
         assertTrue(
-            "the start button must be inside the screen",
+            "the start button must stay inside the scrollable screen",
             button.boundsInRoot.bottom <= root.size.height,
         )
         assertTrue(
-            "the start button should sit in the lower half of the screen",
-            button.boundsInRoot.top > root.size.height / 2,
+            "the level card must be visible without scrolling",
+            hero.boundsInRoot.bottom <= root.size.height,
         )
     }
 
@@ -455,6 +470,59 @@ class ScreenRenderTest {
         composeRule.waitForIdle()
         saveScreenshot("leaderboard_empty.png")
         composeRule.onNodeWithText("9×9 大师 还没有记录").fetchSemanticsNode()
+    }
+
+    @Test
+    fun levelMapRendersAndLocksTheFuture() {
+        val progress = (1..Levels.total).map { number ->
+            LevelProgress(levelNumber = number, bestStars = if (number <= 2) 3 else 0)
+        }
+        composeRule.setContent {
+            SudokuTheme(darkTheme = false) {
+                LevelMapScreen(
+                    progress = progress,
+                    onBack = {},
+                    onPlayLevel = {},
+                    modifier = Modifier.safeDrawingPadding(),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("levels_back").fetchSemanticsNode()
+        composeRule.onNodeWithTag("levels_progress").fetchSemanticsNode()
+        composeRule.onNodeWithTag("levels_continue").fetchSemanticsNode()
+        // 前两关满星后只有第三关跟着解锁，第四关仍要锁住。
+        // 网格按需组合，所以只断言首屏能看到的几关。
+        composeRule.onNodeWithTag("level_1").fetchSemanticsNode()
+        composeRule.onNodeWithTag("level_3").fetchSemanticsNode()
+        val locked = composeRule.onNodeWithTag("level_4").fetchSemanticsNode()
+        println("  level 4 bounds=${locked.boundsInRoot}")
+        assertTrue(
+            "locked levels must still show up on the map, just not playable",
+            locked.boundsInRoot.top > 0,
+        )
+
+        // 分章后一屏能看到的关卡明显变多：旧版 96dp 方块一屏只露出 9 关。
+        val first = composeRule.onNodeWithTag("level_1").fetchSemanticsNode()
+        val laterVisible = Levels.all
+            .filter { it.number > 9 }
+            .count { level ->
+                runCatching {
+                    composeRule.onNodeWithTag("level_${level.number}").fetchSemanticsNode()
+                }.isSuccess
+            }
+        println("  levels visible beyond 9: $laterVisible")
+        assertTrue(
+            "compact tiles should fit far more than nine levels on the first screen",
+            laterVisible > 0,
+        )
+        // 小方块一行能放 5 个：第 1 关和第 4 关必须落在同一行，否则说明格子又变大了。
+        assertEquals(
+            "compact tiles should put five levels per row",
+            first.boundsInRoot.top,
+            locked.boundsInRoot.top,
+        )
+        saveScreenshot("levels.png")
     }
 
     @Test

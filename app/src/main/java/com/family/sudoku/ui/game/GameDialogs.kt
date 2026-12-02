@@ -48,6 +48,8 @@ fun WinDialog(
     onPlayAgain: () -> Unit,
     onHome: () -> Unit,
     onViewLeaderboard: () -> Unit = {},
+    onNextLevel: () -> Unit = {},
+    onViewLevels: () -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     Dialog(
@@ -74,7 +76,10 @@ fun WinDialog(
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "${size.title} · ${difficulty.emoji} ${difficulty.title}",
+                    text = buildString {
+                        if (result.levelNumber != null) append("第 ${result.levelNumber} 关 · ")
+                        append("${size.title} · ${difficulty.emoji} ${difficulty.title}")
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant,
                 )
@@ -157,16 +162,53 @@ fun WinDialog(
                     textAlign = TextAlign.Center,
                 )
 
+                if (result.levelNumber != null) {
+                    Spacer(Modifier.height(10.dp))
+                    val levelMsg = when {
+                        result.unlockedNextLevel -> "解锁了下一关！"
+                        result.stars == 3 -> "这一关已经拿到三星啦。"
+                        else -> "再拿三星才能解锁下一关。"
+                    }
+                    Text(
+                        text = levelMsg,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (result.stars == 3) scheme.primary else scheme.onSurfaceVariant,
+                        fontWeight = if (result.stars == 3) FontWeight.Bold else FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+
                 Spacer(Modifier.height(22.dp))
+
+                if (result.levelNumber != null && result.unlockedNextLevel) {
+                    Button(
+                        onClick = onNextLevel,
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("win_next_level"),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Text("下一关", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
 
                 Button(
                     onClick = onPlayAgain,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("win_play_again"),
                     shape = RoundedCornerShape(16.dp),
                 ) {
-                    Text("再来一局", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(if (result.levelNumber != null) "再试本关" else "再来一局", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(8.dp))
+                if (result.levelNumber != null) {
+                    OutlinedButton(
+                        onClick = onViewLevels,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("win_levels"),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Text("🗺️ 回到闯关地图", style = MaterialTheme.typography.titleSmall)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 OutlinedButton(
                     onClick = onViewLeaderboard,
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("win_leaderboard"),

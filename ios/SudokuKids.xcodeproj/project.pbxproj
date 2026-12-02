@@ -16,6 +16,10 @@
 		A10000000000000000000007 /* SudokuBoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* SudokuBoardView.swift */; };
 		A10000000000000000000008 /* LeaderboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* LeaderboardView.swift */; };
 		A10000000000000000000009 /* GameDialogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009 /* GameDialogView.swift */; };
+		A10000000000000000000013 /* DrillView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* DrillView.swift */; };
+		A10000000000000000000014 /* PictureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* PictureView.swift */; };
+		A10000000000000000000015 /* Levels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* Levels.swift */; };
+		A10000000000000000000016 /* LevelMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* LevelMapView.swift */; };
 		A10000000000000000000010 /* GameCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* GameCoreTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -40,6 +44,10 @@
 		B10000000000000000000008 /* LeaderboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeaderboardView.swift; sourceTree = "<group>"; };
 		B10000000000000000000009 /* GameDialogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDialogView.swift; sourceTree = "<group>"; };
 		B10000000000000000000010 /* GameCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCoreTests.swift; sourceTree = "<group>"; };
+		B10000000000000000000013 /* DrillView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrillView.swift; sourceTree = "<group>"; };
+		B10000000000000000000014 /* PictureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureView.swift; sourceTree = "<group>"; };
+		B10000000000000000000015 /* Levels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Levels.swift; sourceTree = "<group>"; };
+		B10000000000000000000016 /* LevelMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelMapView.swift; sourceTree = "<group>"; };
 		B10000000000000000000011 /* SudokuKids.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SudokuKids.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000012 /* SudokuKidsTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SudokuKidsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -76,6 +84,7 @@
 				B10000000000000000000002 /* GameCore.swift */,
 				B10000000000000000000003 /* GameStore.swift */,
 				B10000000000000000000004 /* GameViewModel.swift */,
+				B10000000000000000000015 /* Levels.swift */,
 			);
 		};
 		G10000000000000000000006 /* UI */ = {
@@ -89,6 +98,9 @@
 				B10000000000000000000007 /* SudokuBoardView.swift */,
 				B10000000000000000000008 /* LeaderboardView.swift */,
 				B10000000000000000000009 /* GameDialogView.swift */,
+				B10000000000000000000013 /* DrillView.swift */,
+				B10000000000000000000014 /* PictureView.swift */,
+				B10000000000000000000016 /* LevelMapView.swift */,
 			);
 		};
 		G10000000000000000000003 /* SudokuKidsTests */ = {
@@ -177,6 +189,10 @@
 				A10000000000000000000007 /* SudokuBoardView.swift in Sources */,
 				A10000000000000000000008 /* LeaderboardView.swift in Sources */,
 				A10000000000000000000009 /* GameDialogView.swift in Sources */,
+				A10000000000000000000013 /* DrillView.swift in Sources */,
+				A10000000000000000000014 /* PictureView.swift in Sources */,
+				A10000000000000000000015 /* Levels.swift in Sources */,
+				A10000000000000000000016 /* LevelMapView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -197,6 +213,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "数独乐园";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+                "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad" = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.family.sudoku.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -210,6 +227,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "数独乐园";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+                "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad" = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.family.sudoku.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";

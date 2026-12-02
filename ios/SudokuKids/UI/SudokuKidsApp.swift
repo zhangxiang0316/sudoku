@@ -197,6 +197,12 @@ struct RootView: View {
                     GameView(model: model)
                 case .leaderboard:
                     LeaderboardView(model: model)
+                case .drill:
+                    DrillView(model: model, kind: .missing)
+                case .picture:
+                    PictureView(model: model)
+                case .levels:
+                    LevelMapView(model: model)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -207,9 +213,15 @@ struct RootView: View {
                 Color.black.opacity(0.42)
                     .ignoresSafeArea()
                     .transition(.opacity)
-                GameDialogView(model: model, dialog: dialog)
-                    .frame(maxWidth: 380)
-                    .padding(.horizontal, 28)
+                GeometryReader { geometry in
+                    ScrollView {
+                        GameDialogView(model: model, dialog: dialog)
+                            .frame(maxWidth: 420)
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 20)
+                            .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                    }
+                }
                     .transition(.opacity.combined(with: .scale(scale: 0.94)))
             }
         }

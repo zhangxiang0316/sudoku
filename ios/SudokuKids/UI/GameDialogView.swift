@@ -45,13 +45,14 @@ struct GameDialogView: View {
 
     private var winContent: some View {
         let result = model.lastResult
+        let isLevel = result?.levelNumber != nil
         return VStack(spacing: 0) {
             Text("🎉")
                 .font(.system(size: 32))
                 .frame(width: 64, height: 64)
                 .background(theme.tertiaryContainer, in: Circle())
 
-            Text("\(model.selectedSize.title) · \(model.selectedDifficulty.emoji) \(model.selectedDifficulty.title)")
+            Text(levelTitle(result: result))
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(theme.onSurfaceVariant)
                 .padding(.top, 14)
@@ -104,8 +105,40 @@ struct GameDialogView: View {
                     .padding(.top, 12)
             }
 
-            primaryButton("再来一局") { model.playAgain() }
-                .padding(.top, 22)
+            if isLevel {
+                let unlocked = result?.unlockedNextLevel == true
+                let stars = result?.stars ?? 0
+                Text(unlocked ? "解锁了下一关！" : (stars == 3 ? "这一关已经拿到三星啦。" : "再拿三星才能解锁下一关。"))
+                    .font(.system(size: 14, weight: stars == 3 ? .bold : .medium, design: .rounded))
+                    .foregroundStyle(stars == 3 ? theme.primary : theme.onSurfaceVariant)
+                    .padding(.top, 10)
+            }
+
+            if isLevel, result?.unlockedNextLevel == true {
+                primaryButton("下一关") { model.playNextLevel() }
+                    .padding(.top, 22)
+                    .accessibilityIdentifier("win_next_level")
+                secondaryButton(isLevel ? "再试本关" : "再来一局") { model.playAgain() }
+                    .accessibilityIdentifier("win_play_again")
+            } else {
+                primaryButton(isLevel ? "再试本关" : "再来一局") { model.playAgain() }
+                    .padding(.top, 22)
+                    .accessibilityIdentifier("win_play_again")
+            }
+
+            if isLevel {
+                Button { model.openLevels() } label: {
+                    Text("🗺️ 回到闯关地图")
+                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .foregroundStyle(theme.onBackground)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(theme.outline, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("win_levels")
+                .padding(.top, 8)
+            }
 
             Button { model.showLeaderboard(size: model.selectedSize, difficulty: model.selectedDifficulty) } label: {
                 Text("🏆 看看排行榜")
@@ -126,6 +159,14 @@ struct GameDialogView: View {
                 .frame(height: 44)
                 .padding(.top, 8)
         }
+    }
+
+    private func levelTitle(result: GameViewModel.GameResult?) -> String {
+        let base = "\(model.selectedSize.title) · \(model.selectedDifficulty.emoji) \(model.selectedDifficulty.title)"
+        if let level = result?.levelNumber {
+            return "第 \(level) 关 · " + base
+        }
+        return base
     }
 
     private func praise(_ stars: Int) -> String {

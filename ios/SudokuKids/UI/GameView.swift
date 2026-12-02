@@ -6,71 +6,130 @@ struct GameView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let reserved: CGFloat = model.selectedSize == .nine ? 356 : 322
-            let boardSide = min(geometry.size.width - 32, geometry.size.height - reserved, 560)
-            VStack(spacing: 0) {
+            let layout = GameLayout.resolve(
+                width: geometry.size.width,
+                height: geometry.size.height,
+                boardSize: model.selectedSize.rawValue
+            )
+            VStack(spacing: 14) {
                 header
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-
-                Spacer(minLength: 10)
-
-                ZStack {
-                    SudokuBoardView(model: model)
-                        .frame(width: max(220, boardSide), height: max(220, boardSide))
-                        .opacity(model.isGenerating ? 0.35 : 1)
-                        .accessibilityIdentifier("board")
-
-                    if model.isGenerating {
-                        VStack(spacing: 14) {
-                            ProgressView()
-                                .controlSize(.large)
-                                .tint(theme.primary)
-                            Text("正在出题…")
-                                .font(.system(size: 14, weight: .medium, design: .rounded))
-                                .foregroundStyle(theme.onSurfaceVariant)
-                            Text("每一关都保证只有一个答案哦")
-                                .font(.system(size: 12))
-                                .foregroundStyle(theme.onSurfaceVariant.opacity(0.7))
-                        }
-                        .accessibilityIdentifier("generating_overlay")
+                switch layout {
+                case let .sideBySide(boardSide, panelWidth):
+                    HStack(spacing: 28) {
+                        boardArea(side: boardSide)
+                        tabletControlPanel(width: panelWidth)
                     }
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("game_layout_side_by_side")
+                case let .roomyStacked(boardSide, columns):
+                    VStack(spacing: 16) {
+                        boardArea(side: boardSide)
+                        roomyControls(columns: columns, maxWidth: boardSide)
+                    }
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("game_layout_roomy_stacked")
+                case let .compact(boardSide):
+                    ScrollView {
+                        VStack(spacing: 16) {
+                            boardArea(side: boardSide)
+                            controls(columns: model.selectedSize == .nine ? 5 : model.selectedSize.rawValue + 1)
+                                .frame(maxWidth: 560)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 14)
+                    }
+                    .accessibilityIdentifier("game_layout_compact")
                 }
-
-                Spacer(minLength: 6)
-
-                ConflictBanner(message: model.conflict, hintText: model.hintText)
-                    .frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 40)
-                    .padding(.horizontal, 16)
-
-                Spacer(minLength: 6)
-
-                statusRow
-                    .frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 16)
-
-                Spacer(minLength: 10)
-
-                toolRow
-                    .frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 16)
-
-                Spacer(minLength: 10)
-
-                numberPad
-                    .frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 16)
-
-                Spacer(minLength: 14)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, layout.outerPadding)
+            .padding(.top, 4)
         }
         .background(theme.background.ignoresSafeArea())
+    }
+
+    private func boardArea(side: CGFloat) -> some View {
+        let side = max(1, side)
+        return ZStack {
+            SudokuBoardView(model: model)
+                .opacity(model.isGenerating ? 0.35 : 1)
+                .accessibilityIdentifier("board")
+            if model.isGenerating {
+                VStack(spacing: 14) {
+                    ProgressView().controlSize(.large).tint(theme.primary)
+                    Text("正在出题…").font(.system(size: 14, weight: .medium))
+                    Text("每一关都保证只有一个答案哦").font(.system(size: 12))
+                }
+                .foregroundStyle(theme.onSurfaceVariant)
+                .accessibilityIdentifier("generating_overlay")
+            }
+        }
+        .frame(width: side, height: side)
+    }
+
+    private func controls(columns: Int) -> some View {
+        VStack(spacing: 12) {
+            ConflictBanner(message: model.conflict, hintText: model.hintText)
+                .frame(height: 40)
+            statusRow
+            toolRow
+            keypad(columns: columns, keyHeight: model.selectedSize == .nine ? 58 : 64)
+        }
+    }
+
+    /// iPad portrait: the board gets most of the width, and the keys spread into one wide row
+    /// instead of being squeezed into a phone-sized strip.
+    private func roomyControls(columns: Int, maxWidth: CGFloat) -> some View {
+        VStack(spacing: 12) {
+            ConflictBanner(message: model.conflict, hintText: model.hintText)
+                .frame(height: 44)
+            HStack(spacing: 14) {
+                statusRow
+                Spacer(minLength: 8)
+                toolRow.frame(width: min(420, maxWidth * 0.52))
+            }
+            keypad(columns: columns, keyHeight: 62)
+        }
+        .frame(maxWidth: maxWidth)
+    }
+
+    /// iPad landscape control rail: clear section hierarchy and generous touch targets.
+    private func tabletControlPanel(width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("本局进度")
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundStyle(theme.onSurface)
+                ConflictBanner(message: model.conflict, hintText: model.hintText)
+                    .frame(height: model.conflict != nil || model.hintText != nil ? 54 : 10)
+                statusRow
+            }
+
+            Rectangle().fill(theme.outlineVariant).frame(height: 1)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("游戏操作")
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundStyle(theme.onSurface)
+                toolRow
+            }
+
+            Rectangle().fill(theme.outlineVariant).frame(height: 1)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text(model.noteMode ? "选择候选数字" : "选择要填的数字")
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundStyle(theme.onSurface)
+                keypad(columns: 5, keyHeight: 60)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .frame(width: width, alignment: .topLeading)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(theme.outlineVariant.opacity(0.7), lineWidth: 1))
     }
 
     // MARK: Header
@@ -194,11 +253,9 @@ struct GameView: View {
 
     /// Same packing rule as Android: digits plus the erase key in one grid, so 4x4 is a single
     /// row of five, 6x6 a single row of seven, and 9x9 two rows of five.
-    private var numberPad: some View {
+    private func keypad(columns: Int, keyHeight: CGFloat) -> some View {
         let size = model.selectedSize.rawValue
-        let columns = size <= 6 ? size + 1 : 5
         let rows = (size + 1 + columns - 1) / columns
-        let keyHeight: CGFloat = size <= 6 ? 64 : 58
 
         return VStack(spacing: 8) {
             ForEach(0..<rows, id: \.self) { row in
@@ -297,5 +354,46 @@ private struct ConflictBanner: View {
         }
         .transition(.opacity)
         .animation(.easeInOut(duration: 0.18), value: hintText ?? message?.message)
+    }
+}
+
+/// Chooses a game layout for the available window. Kept as a pure value so breakpoints can be
+/// unit tested without rendering, and so iPad never falls back to a phone layout with a small
+/// centred board surrounded by empty space.
+enum GameLayout: Equatable {
+    case sideBySide(boardSide: CGFloat, panelWidth: CGFloat)
+    case roomyStacked(boardSide: CGFloat, columns: Int)
+    case compact(boardSide: CGFloat)
+
+    var outerPadding: CGFloat {
+        switch self {
+        case .sideBySide: 24
+        case .roomyStacked: 20
+        case .compact: 16
+        }
+    }
+
+    static func resolve(width: CGFloat, height: CGFloat, boardSize: Int) -> GameLayout {
+        let isLandscape = width > height
+        let keyColumns = boardSize == 9 ? 5 : boardSize + 1
+
+        if isLandscape, width >= 1000 {
+            let panel = min(380, max(320, width * 0.30))
+            let available = width - panel - 28 - 48
+            let side = min(available, height - 96)
+            return .sideBySide(boardSide: max(420, side), panelWidth: panel)
+        }
+        if !isLandscape, width >= 700 {
+            // Height is reserved for the header plus the stacked controls; the board is
+            // otherwise driven by width so a portrait tablet does not centre a small grid.
+            let side = min(width - 40, height - 400)
+            return .roomyStacked(boardSide: max(460, side), columns: keyColumns)
+        }
+        if isLandscape {
+            let side = min(width * 0.52, height - 150)
+            return .compact(boardSide: max(220, side))
+        }
+        let side = min(width - 32, max(220, height - 330))
+        return .compact(boardSide: side)
     }
 }

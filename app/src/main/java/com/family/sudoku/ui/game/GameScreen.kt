@@ -146,6 +146,7 @@ fun GameScreen(
                         .fillMaxSize()
                         .alpha(if (state.isGenerating) 0.35f else 1f),
                     conflictCells = (state.conflict?.cells.orEmpty() + listOfNotNull(state.hintFocus)),
+                    wrongAttempt = state.wrongAttempt,
                 )
 
                 if (state.isGenerating) {

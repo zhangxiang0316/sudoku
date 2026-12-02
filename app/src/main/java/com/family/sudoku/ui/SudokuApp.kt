@@ -27,11 +27,20 @@ import com.family.sudoku.ui.game.PauseDialog
 import com.family.sudoku.ui.game.RestartConfirmDialog
 import com.family.sudoku.ui.game.WinDialog
 import com.family.sudoku.ui.home.HomeScreen
+import com.family.sudoku.ui.drill.DrillScreen
+import com.family.sudoku.ui.drill.DrillViewModel
 import com.family.sudoku.ui.leaderboard.LeaderboardScreen
+import com.family.sudoku.ui.levels.LevelMapScreen
+import com.family.sudoku.ui.picture.PictureScreen
+import com.family.sudoku.ui.picture.PictureViewModel
 
 @Composable
 fun SudokuApp(viewModel: GameViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val drillViewModel: DrillViewModel = viewModel()
+    val drillState by drillViewModel.state.collectAsStateWithLifecycle()
+    val pictureViewModel: PictureViewModel = viewModel()
+    val pictureState by pictureViewModel.state.collectAsStateWithLifecycle()
     var showExitConfirm by remember { mutableStateOf(false) }
     var showRestartConfirm by remember { mutableStateOf(false) }
 
@@ -62,11 +71,43 @@ fun SudokuApp(viewModel: GameViewModel = viewModel()) {
                     selectedDifficulty = state.difficulty,
                     stats = state.stats,
                     savedPreview = state.savedPreview.takeIf { state.hasSavedGame },
+                    levelProgress = state.levelProgress,
                     onSelectSize = viewModel::selectSize,
                     onSelectDifficulty = viewModel::selectDifficulty,
                     onStart = { viewModel.startNewGame(state.size, state.difficulty) },
                     onContinue = viewModel::continueSavedGame,
                     onOpenLeaderboard = viewModel::openLeaderboard,
+                    onOpenDrill = {
+                        drillViewModel.start(com.family.sudoku.game.DrillKind.MISSING, state.size)
+                        viewModel.openDrill()
+                    },
+                    onOpenPicture = {
+                        pictureViewModel.start()
+                        viewModel.openPicture()
+                    },
+                    onOpenLevels = viewModel::openLevels,
+                    modifier = Modifier.safeDrawingPadding(),
+                )
+
+                AppScreen.DRILL -> DrillScreen(
+                    state = drillState,
+                    onSelectCell = drillViewModel::selectCell,
+                    onAnswer = drillViewModel::answer,
+                    onNext = drillViewModel::nextQuestion,
+                    onRestart = drillViewModel::restart,
+                    onSelectKind = drillViewModel::switchKind,
+                    onExit = viewModel::exitToHome,
+                    modifier = Modifier.safeDrawingPadding(),
+                )
+
+                AppScreen.PICTURE -> PictureScreen(
+                    state = pictureState,
+                    onSelectCell = pictureViewModel::selectCell,
+                    onPlace = pictureViewModel::place,
+                    onErase = pictureViewModel::erase,
+                    onSelectSet = pictureViewModel::selectSet,
+                    onRestart = pictureViewModel::restart,
+                    onExit = viewModel::exitToHome,
                     modifier = Modifier.safeDrawingPadding(),
                 )
 
@@ -77,6 +118,13 @@ fun SudokuApp(viewModel: GameViewModel = viewModel()) {
                     onBack = viewModel::closeLeaderboard,
                     onSelectSize = viewModel::selectLeaderboardSize,
                     onSelectDifficulty = viewModel::selectLeaderboardDifficulty,
+                    modifier = Modifier.safeDrawingPadding(),
+                )
+
+                AppScreen.LEVELS -> LevelMapScreen(
+                    progress = state.levelProgress,
+                    onBack = viewModel::closeLevels,
+                    onPlayLevel = viewModel::startLevel,
                     modifier = Modifier.safeDrawingPadding(),
                 )
 
@@ -109,6 +157,8 @@ fun SudokuApp(viewModel: GameViewModel = viewModel()) {
             onPlayAgain = viewModel::playAgain,
             onHome = viewModel::goHomeAfterCompletion,
             onViewLeaderboard = viewModel::openLeaderboard,
+            onNextLevel = viewModel::playNextLevel,
+            onViewLevels = viewModel::openLevels,
         )
     }
 
@@ -148,6 +198,10 @@ fun SudokuApp(viewModel: GameViewModel = viewModel()) {
 
     BackHandler(enabled = state.screen == AppScreen.LEADERBOARD) {
         viewModel.closeLeaderboard()
+    }
+
+    BackHandler(enabled = state.screen == AppScreen.LEVELS) {
+        viewModel.closeLevels()
     }
 
     BackHandler(enabled = state.screen == AppScreen.GAME) {
