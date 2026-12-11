@@ -204,6 +204,11 @@ fun SudokuApp(viewModel: GameViewModel = viewModel()) {
         viewModel.closeLevels()
     }
 
+    // 专项练习 / 图形数独没有需要确认的进度，系统返回键直接回首页。
+    BackHandler(enabled = state.screen == AppScreen.DRILL || state.screen == AppScreen.PICTURE) {
+        viewModel.exitToHome()
+    }
+
     BackHandler(enabled = state.screen == AppScreen.GAME) {
         when {
             state.isComplete -> viewModel.goHomeAfterCompletion()

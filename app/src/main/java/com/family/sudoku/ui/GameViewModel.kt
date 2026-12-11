@@ -346,6 +346,13 @@ class GameViewModel @JvmOverloads constructor(
         startTimer()
     }
 
+    /**
+     * 回到首页，对局页会先把进度存成「继续上一局」。
+     *
+     * 专项练习和图形数独没有跨会话的进度，直接切回首页即可。这里早先要求
+     * `screen == GAME` 才继续，导致那两个页面上的「返回」按钮静默失效——
+     * 点下去什么都不发生，看起来就像卡死。
+     */
     fun exitToHome() {
         generationJob?.cancel()
         generationJob = null
@@ -353,7 +360,19 @@ class GameViewModel @JvmOverloads constructor(
         timerJob = null
 
         val current = _uiState.value
-        if (current.screen != AppScreen.GAME) return
+        if (current.screen == AppScreen.HOME) return
+        if (current.screen != AppScreen.GAME) {
+            _uiState.update {
+                it.copy(
+                    screen = AppScreen.HOME,
+                    selectedCell = null,
+                    isPaused = false,
+                    result = null,
+                    canUndo = false,
+                )
+            }
+            return
+        }
 
         if (!current.isComplete &&
             !current.isGenerating &&

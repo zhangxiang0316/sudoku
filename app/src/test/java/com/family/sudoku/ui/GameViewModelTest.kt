@@ -237,6 +237,35 @@ class GameViewModelTest {
         }
     }
 
+    /**
+     * 专项练习和图形数独没有跨会话进度，但它们的「返回」按钮也调 exitToHome()。
+     * 早先这个方法只认 GAME 页，于是那两个页面点返回毫无反应——这里锁住修复。
+     */
+    @Test
+    fun leavingDrillAndPictureReturnsHome() {
+        viewModel.openDrill()
+        assertEquals(AppScreen.DRILL, viewModel.uiState.value.screen)
+        viewModel.exitToHome()
+        assertEquals(AppScreen.HOME, viewModel.uiState.value.screen)
+
+        viewModel.openPicture()
+        assertEquals(AppScreen.PICTURE, viewModel.uiState.value.screen)
+        viewModel.exitToHome()
+        assertEquals(AppScreen.HOME, viewModel.uiState.value.screen)
+    }
+
+    /** 从练习页返回不能凭空造出一张「继续上一局」卡片。 */
+    @Test
+    fun leavingADrillDoesNotFakeASavedGame() {
+        viewModel.openDrill()
+        viewModel.exitToHome()
+
+        val home = viewModel.uiState.value
+        assertEquals(AppScreen.HOME, home.screen)
+        assertFalse("a drill has no board to resume", home.hasSavedGame)
+        assertNull("nothing should be written to storage", repository.loadGame())
+    }
+
     @Test
     fun sixBySixSaveKeepsItsSizeAfterRestart() {
         startAndSettle(BoardSize.SIX, Difficulty.MEDIUM)

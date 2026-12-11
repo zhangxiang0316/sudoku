@@ -378,7 +378,9 @@ final class GameViewModel: ObservableObject {
         startTimer()
     }
     func goHome() {
-        if !isComplete { saveActiveGame() }
+        // 只有从对局页离开才需要存档；专项练习 / 图形数独里的"返回"如果也走存档，
+        // 会把上一局的旧盘面当成未完成的进度写进去，首页就会冒出一张假的"继续上一局"。
+        if screen == .game, !isComplete { saveActiveGame() }
         stopTimer()
         dialog = nil
         screen = .home
